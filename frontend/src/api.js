@@ -1,6 +1,5 @@
-// The development proxy keeps API requests and the host-only session cookie on
-// the browser's origin. A custom direct API URL must use that same local hostname.
-const configuredBase = (import.meta.env?.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
+// Both Vite and Vercel proxy the same-origin API. Direct overrides are local-only.
+const configuredBase = (import.meta.env?.DEV && import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
 function resolveApiBase(base) {
   if (typeof window === 'undefined' || !/^https?:\/\//i.test(base)) return base;
   const url = new URL(base);
@@ -70,7 +69,7 @@ export async function request(path, options = {}) {
       },
     });
   } catch (error) {
-    throw new ApiError('The IntelliVest API could not be reached. Check that the local backend is running.', 0, error);
+    throw new ApiError('The IntelliVest API could not be reached. Please try again.', 0, error);
   }
 
   const contentType = response.headers.get('content-type') || '';

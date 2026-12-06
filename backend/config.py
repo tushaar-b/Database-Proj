@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     RENDER: bool = False
     RENDER_SERVICE_TYPE: str = ""
     RENDER_EXTERNAL_HOSTNAME: str = ""
+    INTELLIVEST_PROXY_SECRET: str = Field(default="", repr=False, pattern=r"^(?:[a-f0-9]{64})?$")
 
     # Market Data
     MARKET_DATA_PROVIDER: Literal["yfinance"] = "yfinance"

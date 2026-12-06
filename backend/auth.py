@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
+import time
 from ipaddress import ip_address
 
 from fastapi import Depends, HTTPException, Request, status
@@ -110,10 +111,28 @@ def login_client_address(request: Request) -> str:
     addresses = request.headers.getlist("cf-connecting-ip")
     if request.url.hostname != settings.RENDER_EXTERNAL_HOSTNAME or len(addresses) != 1 or "%" in addresses[0]:
         raise error
+    identity = request.headers.getlist("x-intellivest-login-identity")
+    value = addresses[0]
+    if identity:
+        if len(identity) != 1 or not settings.INTELLIVEST_PROXY_SECRET:
+            raise error
+        parts = identity[0].split(";")
+        if len(parts) != 3:
+            raise error
+        timestamp, value, signature = parts
+        if len(timestamp) != 10 or not timestamp.isascii() or not timestamp.isdecimal():
+            raise error
+        if abs(time.time() - int(timestamp)) > 30:
+            raise error
+        proof = hmac.new(
+            settings.INTELLIVEST_PROXY_SECRET.encode(), f"login-v1\n{timestamp}\n{value}".encode(), hashlib.sha256,
+        ).hexdigest()
+        if not signature.isascii() or not hmac.compare_digest(proof, signature):
+            raise error
     try:
-        address = ip_address(addresses[0])
+        address = ip_address(value) if "%" not in value else None
     except ValueError:
         raise error from None
-    if not address.is_global or address.is_multicast:
+    if address is None or not address.is_global or address.is_multicast:
         raise error
     return str(address)

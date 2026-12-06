@@ -107,3 +107,30 @@ def test_render_login_preserves_both_rate_limit_buckets(render_edge):
         assert "(identifier_hash=%s OR client_hash=%s)" in sql
         assert bindings == (rate_limit_key(email), rate_limit_key(address))
     assert cursor.execute.call_count == 3
+
+
+def test_render_login_accepts_only_fresh_signed_proxy_identity(render_edge, monkeypatch):
+    import hashlib
+    import hmac
+
+    secret = "a" * 64
+    now = "1700000000"
+    visitor = "8.8.8.8"
+    monkeypatch.setattr(settings, "INTELLIVEST_PROXY_SECRET", secret)
+    monkeypatch.setattr("backend.auth.time.time", lambda: int(now))
+
+    def proxied(timestamp, signed_ip, supplied_ip):
+        request = request_with_edge_headers("1.1.1.1")
+        signature = hmac.new(
+            secret.encode(), f"login-v1\n{timestamp}\n{signed_ip}".encode(), hashlib.sha256,
+        ).hexdigest()
+        request.scope["headers"].append(
+            (b"x-intellivest-login-identity", f"{timestamp};{supplied_ip};{signature}".encode())
+        )
+        return request
+
+    assert login_client_address(proxied(now, visitor, visitor)) == visitor
+    for request in (proxied(now, visitor, "1.0.0.1"), proxied("1699999969", visitor, visitor)):
+        with pytest.raises(HTTPException) as exc:
+            login_client_address(request)
+        assert exc.value.status_code == 403
