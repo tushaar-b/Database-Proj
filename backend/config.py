@@ -107,7 +107,14 @@ class Settings(BaseSettings):
                 or any(_is_local_host(host) for host in hosts.split(","))
             ):
                 raise ValueError(f"{name} must specify a hosted PostgreSQL database")
-            targets.append((hosts.lower(), params.get("port", "5432"), params["dbname"]))
+            host = hosts.lower()
+            # Supavisor routes shared endpoints by the project suffix in role.project.
+            if "," not in host and host.rstrip(".").endswith(".pooler.supabase.com"):
+                role, _, project = params.get("user", "").rpartition(".")
+                if role and project.isascii() and project.isalnum():
+                    targets.append(("supabase-pooler", project.lower(), params["dbname"]))
+                    continue
+            targets.append((host, params.get("port", "5432"), params["dbname"]))
         if targets[0] == targets[1]:
             raise ValueError("Advisory and risk connections must target separate databases")
 
