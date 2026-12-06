@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     ADVISORY_DB_URL: str = Field(repr=False)
     RISK_DB_URL: str = Field(repr=False)
     TRUSTED_PROXY_IPS: str = ""
+    RENDER_FREE_EDGE: bool = False
+    RENDER: bool = False
+    RENDER_SERVICE_TYPE: str = ""
+    RENDER_EXTERNAL_HOSTNAME: str = ""
 
     # Market Data
     MARKET_DATA_PROVIDER: Literal["yfinance"] = "yfinance"
@@ -74,6 +78,12 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_production(self):
+        if self.RENDER_FREE_EDGE and (
+            not self.is_production or not self.RENDER or self.RENDER_SERVICE_TYPE != "web"
+            or not self.RENDER_EXTERNAL_HOSTNAME.endswith(".onrender.com")
+            or self.TRUSTED_PROXY_IPS.strip()
+        ):
+            raise ValueError("RENDER_FREE_EDGE requires a public Render production web service with TRUSTED_PROXY_IPS unset")
         if not self.is_production:
             return self
 
@@ -117,6 +127,9 @@ class Settings(BaseSettings):
             targets.append((host, params.get("port", "5432"), params["dbname"]))
         if targets[0] == targets[1]:
             raise ValueError("Advisory and risk connections must target separate databases")
+
+        if self.RENDER_FREE_EDGE:
+            return self
 
         try:
             proxies = [ip_network(item.strip(), strict=False) for item in self.TRUSTED_PROXY_IPS.split(",")]

@@ -44,7 +44,7 @@ analytics and market-data dependencies. The deployment uses neither the
 | Render setting | Value |
 | --- | --- |
 | Build command | `pip install -r requirements.txt` |
-| Start command | `uvicorn backend.main:app --host 0.0.0.0 --port "$PORT" --forwarded-allow-ips "$TRUSTED_PROXY_IPS"` |
+| Start command (Render Free) | `uvicorn backend.main:app --host 0.0.0.0 --port "$PORT" --no-proxy-headers` |
 | Health check path | `/health` |
 
 Set the following in Render. Keep database URLs in the service's secret
@@ -58,14 +58,19 @@ environment configuration.
 | `ADVISORY_DB_URL` | Hosted advisory PostgreSQL URL |
 | `RISK_DB_URL` | Hosted risk PostgreSQL URL |
 | `ALLOWED_ORIGINS` | Comma-separated exact HTTPS frontend origins, without trailing slashes |
-| `TRUSTED_PROXY_IPS` | Comma-separated IPs or CIDRs for verified ingress proxy hops |
+| `RENDER_FREE_EDGE` | `true` on a Free web service using its public Render hostname |
 
-Verify the proxy addresses and how the ingress appends client IPs before
-admitting traffic. Uvicorn uses the configured trusted hops to recover the
-client IP for the existing login rate limit. Render's default
-`FORWARDED_ALLOW_IPS=*` is overridden by the start command. If another proxy is
-placed in front of Render, verify its client IP forwarding as part of the
-deployment smoke test.
+Leave `TRUSTED_PROXY_IPS` unset for Render Free. Render Free web services cannot
+receive private-network traffic. Render terminates HTTPS and Cloudflare
+overwrites `CF-Connecting-IP` on public ingress. Free mode uses that address
+only for the login IP bucket and rejects login requests with invalid ingress
+metadata. Use canonical route paths because Free mode disables automatic
+trailing-slash redirects. Use the Free mode only while the service stays on
+the Free plan and uses its public `onrender.com` hostname.
+
+For other deployments, leave Free mode off. Supply verified ingress IPs or
+CIDRs in `TRUSTED_PROXY_IPS` and launch Uvicorn with
+`--forwarded-allow-ips "$TRUSTED_PROXY_IPS"` in place of `--no-proxy-headers`.
 
 The 12-hour cookie is host-only, Secure, HttpOnly and SameSite=Lax in production.
 Use HTTPS frontend and API custom domains under the same registrable domain,

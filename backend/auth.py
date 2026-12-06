@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
+from ipaddress import ip_address
 
 from fastapi import Depends, HTTPException, Request, status
 from psycopg2.extras import RealDictCursor
@@ -97,3 +98,22 @@ def ensure_user(request: Request, user_id) -> str:
 def rate_limit_key(value: str) -> str:
     # Keys are hashes; raw email/IP are never stored in the attempts table.
     return digest(value.strip().lower())
+
+
+def login_client_address(request: Request) -> str:
+    if not settings.RENDER_FREE_EDGE:
+        return request.client.host if request.client else "unknown"
+
+    # Free web services receive public traffic through Render's edge, which
+    # overwrites CF-Connecting-IP, and cannot receive private-network requests.
+    error = HTTPException(status_code=403, detail="Login requires the configured public ingress")
+    addresses = request.headers.getlist("cf-connecting-ip")
+    if request.url.hostname != settings.RENDER_EXTERNAL_HOSTNAME or len(addresses) != 1 or "%" in addresses[0]:
+        raise error
+    try:
+        address = ip_address(addresses[0])
+    except ValueError:
+        raise error from None
+    if not address.is_global or address.is_multicast:
+        raise error
+    return str(address)

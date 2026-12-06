@@ -27,6 +27,7 @@ app = FastAPI(
     description="Database-centric closed-loop financial platform API connecting personal cashflow and PostgreSQL risk analytics.",
     version="0.1.0",
     lifespan=lifespan,
+    redirect_slashes=not settings.RENDER_FREE_EDGE,
 )
 
 

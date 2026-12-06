@@ -10,7 +10,7 @@ from psycopg2.extras import RealDictCursor
 
 from backend.auth import (
     SESSION_COOKIE, SESSION_TTL_HOURS, clear_session_cookie, current_session,
-    digest, issue_tokens, rate_limit_key, require_csrf, session_csrf_token, set_session_cookie,
+    digest, issue_tokens, login_client_address, rate_limit_key, require_csrf, session_csrf_token, set_session_cookie,
 )
 from backend.dependencies import advisory_connection
 from backend.config import settings
@@ -112,7 +112,7 @@ def login(body: Login, request: Request, response: Response, conn=Depends(adviso
     _validate_origin(request)
     normalized = str(body.email).lower()
     identifier_hash = rate_limit_key(normalized)
-    client_hash = rate_limit_key(request.client.host if request.client else "unknown")
+    client_hash = rate_limit_key(login_client_address(request))
     with conn.cursor(cursor_factory=RealDictCursor) as cur:
         cur.execute(
             """SELECT COUNT(*) AS failed_count FROM auth_login_attempt
