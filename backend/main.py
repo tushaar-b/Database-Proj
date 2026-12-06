@@ -1,14 +1,18 @@
 """IntelliVest Application Gateway (FastAPI Entrypoint)."""
-from fastapi import FastAPI
+from contextlib import asynccontextmanager, closing
+import ipaddress
+import logging
+
+import psycopg2
+from fastapi import FastAPI, HTTPException
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
 from backend.config import settings
 from backend.database import close_pools
 from backend.routers import alerts, auth, cashflow, intelligence, market, portfolios, recommendations, rebalance, users
-from contextlib import asynccontextmanager
-import ipaddress
-import psycopg2
-from fastapi.responses import JSONResponse
-import logging
 
 logger = logging.getLogger(__name__)
 
@@ -26,9 +30,8 @@ app = FastAPI(
 )
 
 
-@app.middleware("http")
 async def local_only(request, call_next):
-    """Keep the MVP gateway bound to loopback even after login is enabled."""
+    """Reject remote clients outside the explicitly configured production mode."""
     client = request.client.host if request.client else ""
     try:
         is_local = ipaddress.ip_address(client).is_loopback
@@ -37,6 +40,10 @@ async def local_only(request, call_next):
     if not is_local:
         return JSONResponse(status_code=403, content={"detail": "IntelliVest is local-only and restricted to local clients"})
     return await call_next(request)
+
+
+if not settings.is_production:
+    app.middleware("http")(local_only)
 
 app.include_router(auth.router)
 app.include_router(market.router)
@@ -51,14 +58,22 @@ app.include_router(rebalance.router)
 
 @app.exception_handler(psycopg2.Error)
 async def database_error_handler(_request, exc: psycopg2.Error):
-    logger.exception("PostgreSQL request failed", exc_info=exc)
+    logger.error("PostgreSQL request failed type=%s sqlstate=%s", type(exc).__name__, exc.pgcode)
     return JSONResponse(status_code=503, content={"detail": "Database operation failed; retry after checking database connectivity"})
 
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(request, exc: RequestValidationError):
+    if not settings.is_production:
+        return await request_validation_exception_handler(request, exc)
+    errors = [{key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": errors})
+
+
 # Configure CORS
-origins = [origin.strip() for origin in settings.ALLOWED_ORIGINS.split(",") if origin.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=origins or ["http://127.0.0.1:5173", "http://localhost:5173"],
+    allow_origins=settings.allowed_origins or ["http://127.0.0.1:5173", "http://localhost:5173"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -80,16 +95,13 @@ def health_check():
     checks = {}
     for name, url in (("advisory_db", settings.ADVISORY_DB_URL), ("risk_db", settings.RISK_DB_URL)):
         try:
-            conn = psycopg2.connect(url, connect_timeout=3)
-            with conn.cursor() as cur:
+            with closing(psycopg2.connect(url, connect_timeout=3)) as conn, conn.cursor() as cur:
                 cur.execute("SELECT 1")
                 cur.fetchone()
-            conn.close()
             checks[name] = "connected"
         except Exception as exc:
-            checks[name] = f"unavailable: {exc.__class__.__name__}"
+            checks[name] = "unavailable" if settings.is_production else f"unavailable: {type(exc).__name__}"
     healthy = all(value == "connected" for value in checks.values())
-    from fastapi import HTTPException
     if not healthy:
         raise HTTPException(status_code=503, detail={"status": "unhealthy", **checks})
     return {"status": "healthy", **checks}

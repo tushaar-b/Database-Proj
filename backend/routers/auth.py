@@ -67,7 +67,7 @@ def _public(user):
 
 def _validate_origin(request: Request) -> None:
     origin = request.headers.get("origin")
-    allowed = {item.strip() for item in settings.ALLOWED_ORIGINS.split(",") if item.strip()}
+    allowed = settings.allowed_origins
     if origin and origin not in allowed:
         raise HTTPException(status_code=403, detail="Request origin is not allowed")
 
@@ -180,5 +180,5 @@ def logout(request: Request, response: Response, session=Depends(current_session
     with conn:
         with conn.cursor() as cur:
             cur.execute("DELETE FROM auth_session WHERE token_hash=%s", (digest(token),))
-    clear_session_cookie(response)
+    clear_session_cookie(response, request)
     return {"logged_out": True}

@@ -36,15 +36,18 @@ def issue_tokens() -> tuple[str, str]:
 
 
 def set_session_cookie(response, request: Request, token: str) -> None:
-    secure = request.url.scheme == "https" or settings.APP_ENV.lower() in {"production", "prod"}
+    secure = request.url.scheme == "https" or settings.is_production
     response.set_cookie(
         SESSION_COOKIE, token, httponly=True, secure=secure, samesite="lax",
         max_age=SESSION_TTL_HOURS * 3600, path="/",
     )
 
 
-def clear_session_cookie(response) -> None:
-    response.delete_cookie(SESSION_COOKIE, path="/", httponly=True, samesite="lax")
+def clear_session_cookie(response, request: Request) -> None:
+    response.delete_cookie(
+        SESSION_COOKIE, path="/", httponly=True, samesite="lax",
+        secure=request.url.scheme == "https" or settings.is_production,
+    )
 
 
 def current_session(request: Request, conn=Depends(advisory_connection)):
@@ -74,7 +77,7 @@ def require_authenticated(session=Depends(current_session)):
 def require_csrf(request: Request, session=Depends(current_session)):
     if request.method in {"GET", "HEAD", "OPTIONS"}:
         return
-    origins = {item.strip() for item in settings.ALLOWED_ORIGINS.split(",") if item.strip()}
+    origins = settings.allowed_origins
     origin = request.headers.get("origin")
     if origin and origin not in origins:
         raise HTTPException(status_code=403, detail="Request origin is not allowed")

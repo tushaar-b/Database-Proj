@@ -216,13 +216,14 @@ def process_feedback_outbox(risk_conn, advisory_conn, limit: int = 100) -> dict[
                     )
             applied += 1
         except Exception as exc:
-            logger.exception("Feedback outbox event %s failed", event["event_seq"])
+            error_type = type(exc).__name__
+            logger.error("Feedback outbox event %s failed type=%s", event["event_seq"], error_type)
             risk_conn.rollback()
             with risk_conn:
                 with risk_conn.cursor() as cur:
                     cur.execute(
                         "UPDATE risk_feedback_outbox SET attempts=attempts+1,last_error=%s WHERE event_seq=%s",
-                        (str(exc)[:1000], event["event_seq"]),
+                        (error_type, event["event_seq"]),
                     )
             failed.append(event["event_seq"])
     with risk_conn.cursor() as cur:
